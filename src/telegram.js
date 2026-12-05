@@ -929,7 +929,7 @@ async function sendScreenShot(env, chatId, which) {
   // Đã chụp cặp này rồi → gửi lại ngay, khỏi chụp
   const cacheKey = `shot:${which}`;
   const cached = await store.getItem(cacheKey);
-  const id = `${d.generated_at}|${d.panel_seed}`;
+  const id = `${VERSION}|${d.generated_at}|${d.panel_seed}`;
   if (cached && cached.id === id && cached.file_id) {
     return tg(token, "sendPhoto", { chat_id: chatId, photo: cached.file_id, caption: cached.caption });
   }
