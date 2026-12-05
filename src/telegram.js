@@ -68,10 +68,10 @@ const errorCard = (title, message, tip) => card("⚠️", title, quote(esc(messa
 
 /* ------------------------------------------------------------------ */
 
-export async function handleUpdate(update, { store, origin, token, ctx }) {
+export async function handleUpdate(update, { store, origin, token, ctx, browser }) {
   const config = (await store.getItem("config")) || {};
-  if (update.message) return onMessage(update.message, { store, origin, token, ctx, config });
-  if (update.callback_query) return onCallback(update.callback_query, { store, origin, token, ctx, config });
+  if (update.message) return onMessage(update.message, { store, origin, token, ctx, config, browser });
+  if (update.callback_query) return onCallback(update.callback_query, { store, origin, token, ctx, config, browser });
 }
 
 async function onMessage(msg, env) {
@@ -248,6 +248,16 @@ async function onCallback(cq, env) {
     return sendPick(env, chatId, r, "📌 <b>Sẽ hiện trên TRMNL ở lần làm mới tới</b>");
   }
 
+  if (data === "pv:cur" || data === "pv:next") {
+    const which = data.slice(3);
+    await ack(which === "cur" ? "📸 Đang chụp màn đang hiện… (~10 giây)" : "📸 Đang chụp lần làm mới tới… (~10 giây)");
+    const job = sendScreenShot(env, cq.message.chat.id, which).catch((e) =>
+      send(token, cq.message.chat.id, card("⚠️", "Chưa chụp được màn hình", hint(esc(String(e && e.message || e).slice(0, 200)))))
+    );
+    if (env.ctx) env.ctx.waitUntil(job);
+    else await job;
+    return;
+  }
   if (data === "new") {
     await ack("🎲 Đang random…");
     return newPick(env, chatId, settings);
@@ -875,7 +885,6 @@ async function previewCmd(env, chatId) {
     store.getItem("settings"),
   ]);
   const next = pinned || queued;
-  const key = config.accessKey ? `key=${config.accessKey}` : "";
   const line = (r) => `<b>${esc(r.manga_title)}</b> · ${esc(r.chapter_label)} · trang ${r.page_first}–${r.page_second}/${r.pages_total}`;
   // Màn TRMNL báo đã vẽ gì (hộp đen) — lần vẽ gần nhất sau lần lấy dữ liệu
   const after = (beacons || []).filter((b) => lastPoll && Date.parse(b.at) >= lastPoll - 5000);
@@ -902,24 +911,47 @@ async function previewCmd(env, chatId) {
       nextAt ? kv("Dự kiến", "~" + hhmm(nextAt) + (Date.now() > nextAt ? " (đến giờ rồi, chờ TRMNL hỏi)" : "")) : "",
     ].filter(Boolean)),
   ];
-  if (cur && cur.ok) {
-    try {
-      await tg(token, "sendMediaGroup", {
-        chat_id: chatId,
-        media: [
-          { type: "photo", media: cur.tg_first_image || cur.first_image, caption: `Đang hiện · trang ${cur.page_first}` },
-          { type: "photo", media: cur.tg_second_image || cur.second_image, caption: `Đang hiện · trang ${cur.page_second}` },
-        ],
-      });
-    } catch (_) {}
-  }
-  const rows = [];
-  if (key) {
-    rows.push([
-      { text: "🖥 Xem màn đang hiện", url: `${env.origin}/preview?${key}&w=cur` },
-      { text: "⏭ Xem lần tới", url: `${env.origin}/preview?${key}&w=next` },
-    ]);
-  }
+  const rows = [[
+    { text: "🖥 Ảnh màn đang hiện", callback_data: "pv:cur" },
+    { text: "⏭ Ảnh lần tới", callback_data: "pv:next" },
+  ]];
   rows.push([{ text: "🎲 Đổi cặp khác ngay", callback_data: "new" }, { text: "🚫 Chặn trang", callback_data: "blkm" }]);
-  return send(token, chatId, card("🖥", "Màn hình TRMNL", ...body, hint("Link xem thử chạy đúng thuật toán chọn ô như trên TRMNL.")), { inline_keyboard: rows });
+  return send(token, chatId, card("🖥", "Màn hình TRMNL", ...body, hint("Bấm nút ảnh bên dưới → bot chụp lại màn TRMNL (đúng thuật toán chọn ô) và gửi vào đây.")), { inline_keyboard: rows });
+}
+
+/* 📸 Chụp màn TRMNL (đang hiện / lần tới) và gửi ảnh vào bot */
+async function sendScreenShot(env, chatId, which) {
+  const { token, store, config, browser, origin } = env;
+  const d = which === "next" ? (await store.getItem("pin_next")) || (await store.getItem("queued_next")) : await store.getItem("last_trmnl");
+  if (!d || !d.ok) return send(token, chatId, card("🤷", which === "next" ? "Chưa chuẩn bị lần tới" : "TRMNL chưa có màn nào", hint("Đợi TRMNL làm mới một lần rồi thử lại.")));
+  const title = which === "next" ? "⏭ Lần làm mới tới" : "🖥 Đang hiện trên TRMNL";
+  const info = `${title}\n${d.manga_title} · ${d.chapter_label} · trang ${d.page_first}–${d.page_second}`;
+  // Đã chụp cặp này rồi → gửi lại ngay, khỏi chụp
+  const cacheKey = `shot:${which}`;
+  const cached = await store.getItem(cacheKey);
+  const id = `${d.generated_at}|${d.panel_seed}`;
+  if (cached && cached.id === id && cached.file_id) {
+    return tg(token, "sendPhoto", { chat_id: chatId, photo: cached.file_id, caption: cached.caption });
+  }
+  if (!browser) throw new Error("Máy chụp màn hình (Browser Rendering) chưa được bật cho Worker.");
+  tg(token, "sendChatAction", { chat_id: chatId, action: "upload_photo" }).catch(() => {});
+  const { shootScreen } = await import("./screen.js");
+  const key = config.accessKey ? `key=${encodeURIComponent(config.accessKey)}&` : "";
+  const shot = await shootScreen(browser, `${origin}/screen?${key}w=${which}&t=${Date.now()}`);
+  const how =
+    d.view === "pages" ? "📖 2 trang (theo cài đặt)"
+    : shot.end === "done" ? `🔍 ${shot.label || "chế độ ô"}`
+    : shot.end === "few" ? "⚠️ trang ít ô → giữ 2 trang"
+    : shot.end === "error" ? "⚠️ lỗi chế độ ô → giữ 2 trang"
+    : "⏳ ảnh tải chậm – có thể khác màn thật";
+  const caption = `${info}\n${how}`;
+  const form = new FormData();
+  form.append("chat_id", String(chatId));
+  form.append("caption", caption);
+  form.append("photo", new Blob([shot.png], { type: "image/png" }), "trmnl.png");
+  const res = await fetch(`https://api.telegram.org/bot${token}/sendPhoto`, { method: "POST", body: form });
+  const j = await res.json().catch(() => ({}));
+  if (!j.ok) throw new Error("Telegram sendPhoto: " + (j.description || res.status));
+  const photos = (j.result && j.result.photo) || [];
+  if (photos.length) await store.setItem(cacheKey, { id, file_id: photos[photos.length - 1].file_id, caption });
 }

@@ -15,6 +15,7 @@ import { mergeOptions, pickPages, publicResult, handleImage, pinChapter, isUuid,
 import { tg, handleUpdate, notifyNewVersion, COMMANDS } from "./telegram.js";
 import { setupPage, previewPage } from "./pages.js";
 import { buildClientScript, buildClientScriptAscii } from "./panels-client.js";
+import { screenPage } from "./screen.js";
 import { labPage } from "./lab.js";
 import { AUTO_AUTHOR } from "./manga.js";
 
@@ -62,6 +63,24 @@ export default {
             }
           }
           return html(previewPage(d, w));
+        }
+        case "/screen": {
+          // Khung TRMNL dựng lại để máy chụp của bot chụp (w=cur đang hiện · w=next lần tới)
+          if (!(await keyOk(url, store))) return new Response("forbidden", { status: 403 });
+          const w = url.searchParams.get("w");
+          const d = w === "next" ? (await store.getItem("pin_next")) || (await store.getItem("queued_next")) : await store.getItem("last_trmnl");
+          const blk = ((await store.getItem("fp_block")) || []).map((b) => b.h).filter(Boolean).slice(-300);
+          const b64 = btoa((blk.length ? "var __MDX_BLOCK = " + JSON.stringify(blk) + ";\n" : "") + buildClientScriptAscii());
+          return html(screenPage(d || { ok: false, error: "Chưa có dữ liệu" }, b64));
+        }
+        case "/screen.png": {
+          // Ảnh chụp màn TRMNL (giống nút trên bot) – để kiểm tra nhanh trên trình duyệt
+          if (!(await keyOk(url, store))) return new Response("forbidden", { status: 403 });
+          if (!env.BROWSER) return new Response("no browser binding", { status: 501 });
+          const { shootScreen } = await import("./screen.js");
+          const w = url.searchParams.get("w") === "next" ? "next" : "cur";
+          const shot = await shootScreen(env.BROWSER, `${url.origin}/screen?key=${encodeURIComponent(url.searchParams.get("key") || "")}&w=${w}&t=${Date.now()}`);
+          return new Response(shot.png, { headers: { "content-type": "image/png", "x-mdx-end": shot.end, "x-mdx-label": encodeURIComponent(shot.label), "cache-control": "no-store" } });
         }
         case "/setup":
           return await handleSetup(request, url, env, store);
@@ -216,7 +235,7 @@ async function handleWebhook(request, url, env, ctx, store) {
   ctx.waitUntil(
     (async () => {
       await notifyNewVersion(store, token).catch(() => {});
-      await handleUpdate(update, { store, origin: url.origin, token, ctx }).catch((e) => console.log("update error", e));
+      await handleUpdate(update, { store, origin: url.origin, token, ctx, browser: env.BROWSER }).catch((e) => console.log("update error", e));
     })()
   );
   return new Response("OK");

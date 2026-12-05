@@ -469,6 +469,7 @@ export function clientMain() {
   const viewMode = root.dataset.view; // auto = 1–2 ô, panels = 2 ô, pages = 2 trang
   if (viewMode !== "panels" && viewMode !== "auto") {
     status("");
+    window.__mdxEnd = "pages";
     return log("chế độ 2 trang → giữ nguyên");
   }
   const rtl = root.dataset.dir === "rtl";
@@ -482,6 +483,8 @@ export function clientMain() {
   const srcs = imgs.map((im) => im.currentSrc || im.src);
   // "Hộp đen": báo từng bước về máy chủ (/dbg/beacon) để biết TRMNL dừng ở đâu
   const beacon = (stage, extra) => {
+    if (stage === "done" || stage === "few" || stage === "error") window.__mdxEnd = stage; // cho máy chụp màn hình biết đã vẽ xong
+    if (root.dataset.nobeacon) return; // ảnh chụp cho bot – không ghi vào báo cáo của TRMNL
     try {
       const o = new URL(srcs[0]).origin;
       const q = new URLSearchParams({ s: stage, t: String(Date.now() - t0), w: String(window.innerWidth), h: String(window.innerHeight), x: extra ? String(extra).slice(0, 200) : "" });

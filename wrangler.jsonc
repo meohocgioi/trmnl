@@ -3,6 +3,9 @@
   "name": "trmnl",
   "main": "src/index.js",
   "compatibility_date": "2025-09-01",
+  // Cần cho máy chụp màn hình (Browser Rendering) – nút "Ảnh màn đang hiện" trên bot
+  "compatibility_flags": ["nodejs_compat"],
+  "browser": { "binding": "BROWSER" },
   "workers_dev": true,
   // Giữ nguyên biến/secret đặt trên dashboard khi deploy bản mới
   "keep_vars": true,
