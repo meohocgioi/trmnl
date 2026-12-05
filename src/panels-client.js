@@ -142,8 +142,20 @@ export function detectPanelsV1(gray, w, h, rtl) {
 // Xếp 2 ô (tỉ lệ rộng/cao a1, a2) vào khung W×H: ngang hoặc dọc, chọn cách phủ kín nhất
 export function detectPanels(gray, w, h, rtl) {
   const INK = 200; // điểm tối hơn mức này = có mực
+  // 1) khe trắng như bình thường · 2) nếu không ra ≥2 ô: thử "khe đen" (nhóm dịch tô nền giữa các ô màu đen)
+  //    bằng cách đảo màu khi tìm khe – mật độ nét vẽ vẫn tính trên ảnh gốc · 3) thu lề vào trong (giấy scan sần)
+  const a = detectCore(false, false);
+  if (a.length >= 2) return a;
+  const b = detectCore(true, false);
+  if (b.length >= 2) return b;
+  const c = detectCore(false, true);
+  if (c.length >= 2) return c;
+  const d = detectCore(true, true);
+  return d.length >= 2 ? d : a;
+
+  function detectCore(inv, insets) {
   const ink = new Uint8Array(w * h);
-  for (let i = 0; i < w * h; i++) ink[i] = gray[i] < INK ? 1 : 0;
+  for (let i = 0; i < w * h; i++) ink[i] = (gray[i] < INK) !== inv ? 1 : 0;
 
   const minGap = Math.max(1, Math.round(w * 0.004)); // khe trắng tối thiểu giữa 2 ô
   const minW = w * 0.1;
@@ -315,22 +327,27 @@ export function detectPanels(gray, w, h, rtl) {
     const ix0 = Math.round(r.x0 + (r.x1 - r.x0) * 0.08), ix1 = Math.round(r.x1 - (r.x1 - r.x0) * 0.08);
     const iy0 = Math.round(r.y0 + (r.y1 - r.y0) * 0.08), iy1 = Math.round(r.y1 - (r.y1 - r.y0) * 0.08);
     let dark = 0;
-    for (let y = iy0; y < iy1; y++) dark += rowInk(y, ix0, ix1);
+    for (let y = iy0; y < iy1; y++) {
+      const o = y * w;
+      for (let x = ix0; x < ix1; x++) if (gray[o + x] < INK) dark++; // luôn đo trên ảnh gốc
+    }
     const inkD = dark / Math.max(1, (ix1 - ix0) * (iy1 - iy0));
     out.push({ x: x0 / w, y: y0 / h, w: (x1 - x0) / w, h: (y1 - y0) / h, ink: inkD });
   }
 
-  split({ x0: 0, y0: 0, x1: w, y1: h }, 0);
-  if (out.length >= 2) return out;
+  if (!insets) {
+    split({ x0: 0, y0: 0, x1: w, y1: h }, 0);
+    return out;
+  }
   // Cả trang chỉ ra ≤1 ô: có thể lề trang bị sần/xám (giấy scan) che mất khe →
   // thu vùng phân tích vào trong dần để né lề, giữ kết quả đầu tiên tìm được ≥ 2 ô
-  const first = out.slice();
   for (const f of [0.04, 0.07, 0.1, 0.13]) {
     out.length = 0;
     split({ x0: Math.round(w * f), y0: Math.round(h * f), x1: Math.round(w * (1 - f)), y1: Math.round(h * (1 - f)) }, 0);
     if (out.length >= 2) return out;
   }
-  return first;
+  return out;
+  }
 }
 
 // Xếp 2 ô (tỉ lệ rộng/cao a1, a2) vào khung W×H: ngang hoặc dọc, chọn cách phủ kín nhất

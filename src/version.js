@@ -1,9 +1,16 @@
 // Mỗi lần cập nhật: tăng VERSION và thêm 1 mục lên ĐẦU CHANGELOG.
 // Bot sẽ tự nhắn change log mới nhất cho chủ bot sau khi Cloudflare triển khai xong.
-export const VERSION = "1.8.1";
+export const VERSION = "1.8.2";
 export const GITHUB_REPO = "meohocgioi/trmnl";
 
 export const CHANGELOG = [
+  {
+    version: "1.8.2",
+    date: "2026-12-05",
+    changes: [
+      "🔲 Nhận ra ô truyện có khe ĐEN (nhóm dịch tô nền đen giữa các ô, vd Demon Slayer bản Otakudo) – trước đây cả trang bị coi là 1 ô nên hiện 2 trang",
+    ],
+  },
   {
     version: "1.8.1",
     date: "2026-12-05",
