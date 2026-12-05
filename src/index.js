@@ -64,6 +64,16 @@ export default {
           if (!isUuid(m)) return json({ ok: false, error: "m?" }, 400);
           return json(await debugChapter(m, url.searchParams.get("v") || "", url.searchParams.get("c") || "", url.searchParams.get("lang") || "en", url.origin));
         }
+        case "/dbg/beacon": {
+          // Màn TRMNL báo từng bước vẽ (không chứa dữ liệu riêng tư)
+          const list = (await store.getItem("beacons")) || [];
+          const q = Object.fromEntries(url.searchParams);
+          list.push({ at: new Date().toISOString(), ua: (request.headers.get("user-agent") || "").slice(0, 80), ...q });
+          await store.setItem("beacons", list.slice(-40));
+          return new Response("", { status: 204, headers: { "Access-Control-Allow-Origin": "*" } });
+        }
+        case "/dbg/beacons":
+          return json(((await store.getItem("beacons")) || []).slice().reverse());
         case "/dbg/fp": {
           // Gỡ lỗi chặn trang credit: số trang đã học / đã chặn (không chứa dữ liệu riêng tư)
           const [seen, block, last] = await Promise.all([store.getItem("fp_seen"), store.getItem("fp_block"), store.getItem("last_trmnl")]);

@@ -480,6 +480,16 @@ export function clientMain() {
   imgs = imgs.slice(0, 2);
   if (imgs.length < 2) return log("không đủ 2 ảnh trong #mdx-root");
   const srcs = imgs.map((im) => im.currentSrc || im.src);
+  // "Hộp đen": báo từng bước về máy chủ (/dbg/beacon) để biết TRMNL dừng ở đâu
+  const beacon = (stage, extra) => {
+    try {
+      const o = new URL(srcs[0]).origin;
+      const q = new URLSearchParams({ s: stage, t: String(Date.now() - t0), w: String(window.innerWidth), h: String(window.innerHeight), x: extra ? String(extra).slice(0, 200) : "" });
+      fetch(o + "/dbg/beacon?" + q.toString(), { mode: "no-cors", keepalive: true }).catch(() => {});
+    } catch (_) {}
+  };
+  window.__mdxBeacon = beacon;
+  beacon("start", root.dataset.view + " seed=" + seed);
   status("⏳");
   log("bắt đầu", { rtl, seed, srcs: srcs.map((u) => u.slice(0, 80)) });
 
@@ -573,6 +583,7 @@ export function clientMain() {
     pages.forEach((pg, k) => pg.panels.forEach((r) => all.push({ k, r, aspectPage: pg.aspect })));
     log("tìm thấy", all.length, "ô", pages.map((p) => p.panels.length));
     if (all.length < (viewMode === "auto" ? 1 : 2)) {
+      if (window.__mdxBeacon) window.__mdxBeacon("few", all.length + " ô");
       status("⚠ chỉ thấy " + all.length + " ô");
       return log("ít hơn 2 ô → giữ chế độ 2 trang");
     }
@@ -625,6 +636,7 @@ export function clientMain() {
     const info = document.getElementById("mdx-panels");
     const label = chosen.n === 1 ? "ô " + (i + 1) : "ô " + (i + 1) + "–" + (i + 2);
     if (info) info.textContent = label + "/" + ch.total + " · ";
+    if (window.__mdxBeacon) window.__mdxBeacon("done", label + "/" + ch.total + " " + L.mode + " " + Math.round(W) + "x" + Math.round(H));
     log("xong:", label, L.mode, "phủ", Math.round(L.fill * 100) + "%");
   }
 
@@ -640,6 +652,7 @@ export function clientMain() {
     return Promise.all(imgs.map(loaded)).then((ok) => {
       if (ok.indexOf(false) >= 0) throw new Error("ảnh không tải được / quá lâu");
       log("ảnh đã tải", imgs.map((im) => im.naturalWidth + "x" + im.naturalHeight));
+      if (window.__mdxBeacon) window.__mdxBeacon("loaded", imgs.map((im) => im.naturalWidth + "x" + im.naturalHeight).join(","));
       return imgs.map((im) => ({ panels: analyze(im, im.naturalWidth, im.naturalHeight), aspect: im.naturalWidth / im.naturalHeight, w: im.naturalWidth, h: im.naturalHeight }));
     });
   }
@@ -667,6 +680,7 @@ export function clientMain() {
   viaImages()
     .catch((e) => {
       log("cách A lỗi:", String((e && e.message) || e), "→ thử cách B");
+      if (window.__mdxBeacon) window.__mdxBeacon("pathB", String((e && e.message) || e));
       path = "B:" + String((e && e.message) || e).slice(0, 30);
       debugPages.length = 0;
       return viaFetch();
@@ -674,6 +688,7 @@ export function clientMain() {
     .then((pages) => (root.dataset.debug === "1" ? renderDebug() : render(pages)))
     .catch((e) => {
       const msg = String((e && e.message) || e);
+      if (window.__mdxBeacon) window.__mdxBeacon("error", msg);
       status("⚠ " + msg.slice(0, 40));
       log("lỗi, giữ chế độ 2 trang:", msg);
     });
