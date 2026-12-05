@@ -82,6 +82,18 @@ export default {
           const shot = await shootScreen(env.BROWSER, `${url.origin}/screen?key=${encodeURIComponent(url.searchParams.get("key") || "")}&w=${w}&t=${Date.now()}`);
           return new Response(shot.png, { headers: { "content-type": "image/png", "x-mdx-end": shot.end, "x-mdx-label": encodeURIComponent(shot.label), "cache-control": "no-store" } });
         }
+        case "/dbg/shot": {
+          // Tự kiểm tra máy chụp (giới hạn 1 lần/phút) – ảnh chỉ là trang truyện công khai đang hiện
+          if (!env.BROWSER) return new Response("no browser binding", { status: 501 });
+          const lastShot = (await store.getItem("dbg_shot_at")) || 0;
+          if (Date.now() - lastShot < 60e3) return new Response("rate limited", { status: 429 });
+          await store.setItem("dbg_shot_at", Date.now());
+          const cfg = (await store.getItem("config")) || {};
+          const { shootScreen } = await import("./screen.js");
+          const t0 = Date.now();
+          const shot = await shootScreen(env.BROWSER, `${url.origin}/screen?key=${encodeURIComponent(cfg.accessKey || "")}&w=${url.searchParams.get("w") === "next" ? "next" : "cur"}&t=${t0}`);
+          return new Response(shot.png, { headers: { "content-type": "image/png", "x-mdx-end": shot.end, "x-mdx-label": encodeURIComponent(shot.label), "x-mdx-ms": String(Date.now() - t0), "cache-control": "no-store" } });
+        }
         case "/setup":
           return await handleSetup(request, url, env, store);
         case "/dbg/chapter": {
