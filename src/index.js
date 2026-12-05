@@ -47,14 +47,21 @@ export default {
           return await handleImage(url, ctx);
         case "/preview": {
           if (!(await keyOk(url, store))) return html(previewPage({ ok: false, error: "Link thiếu mã khoá. Gõ /url cho bot để lấy link xem thử." }), 403);
-          const settings = await store.getItem("settings");
+          const w = url.searchParams.get("w"); // cur = đang hiện trên TRMNL · next = lần làm mới tới
           let d;
-          try {
-            d = await pickPages(mergeOptions(settings, url.searchParams), url.origin, store);
-          } catch (e) {
-            d = { ok: false, error: e.message };
+          if (w === "cur") {
+            d = (await store.getItem("last_trmnl")) || { ok: false, error: "TRMNL chưa lấy dữ liệu lần nào." };
+          } else if (w === "next") {
+            d = (await store.getItem("pin_next")) || (await store.getItem("queued_next")) || { ok: false, error: "Chưa có cặp trang chuẩn bị sẵn — sẽ có sau lần TRMNL làm mới kế tiếp." };
+          } else {
+            const settings = await store.getItem("settings");
+            try {
+              d = await pickPages(mergeOptions(settings, url.searchParams), url.origin, store);
+            } catch (e) {
+              d = { ok: false, error: e.message };
+            }
           }
-          return html(previewPage(d));
+          return html(previewPage(d, w));
         }
         case "/setup":
           return await handleSetup(request, url, env, store);
@@ -173,6 +180,7 @@ async function handleTrmnl(url, env, ctx, store) {
   }
   await recordHistory(store, history, result); // ghi nhớ 7 ngày; nếu lặp cặp cũ → đổi sang ô khác
   await store.setItem("last_trmnl", result);
+  await store.setItem("last_poll_at", Date.now());
   // Chạy nền (TRMNL không phải chờ): 1) quét trước trang credit của bộ đang hiện (1 lần/tuần/bộ)
   // 2) chuẩn bị sẵn cặp trang cho lần làm mới TIẾP THEO → lần sau trả lời ngay
   const o2 = mergeOptions(settings, url.searchParams);

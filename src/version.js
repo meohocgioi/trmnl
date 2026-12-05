@@ -1,9 +1,17 @@
 // Mỗi lần cập nhật: tăng VERSION và thêm 1 mục lên ĐẦU CHANGELOG.
 // Bot sẽ tự nhắn change log mới nhất cho chủ bot sau khi Cloudflare triển khai xong.
-export const VERSION = "1.7.4";
+export const VERSION = "1.8.0";
 export const GITHUB_REPO = "meohocgioi/trmnl";
 
 export const CHANGELOG = [
+  {
+    version: "1.8.0",
+    date: "2026-12-05",
+    changes: [
+      "🖥 Lệnh mới /preview: xem TRMNL đang hiện gì (trang nào, kiểu ô nào đã vẽ) và lần làm mới tới sẽ hiện gì, kèm link xem trước đúng như màn hình",
+      "📡 Màn TRMNL báo lại từng bước vẽ → biết ngay khi chế độ ô không chạy được và phải quay về 2 trang",
+    ],
+  },
   {
     version: "1.7.4",
     date: "2026-11-25",

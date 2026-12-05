@@ -29,6 +29,7 @@ export const COMMANDS = [
   ["auto", "Chế độ auto: chỉ truyện Junji Ito"],
   ["random", "Ngẫu nhiên toàn bộ MangaDex"],
   ["settings", "Xem & chỉnh cài đặt"],
+  ["preview", "Xem màn TRMNL đang hiện & lần làm mới tới"],
   ["url", "Link dán vào TRMNL + link xem thử"],
   ["block", "Chặn trang credit / quảng cáo nhóm dịch"],
   ["lab", "So sánh cách chọn ô truyện (10 ví dụ)"],
@@ -167,6 +168,8 @@ async function onMessage(msg, env) {
         )
       );
     }
+    case "preview":
+      return previewCmd(env, chatId);
     case "url": {
       const k = config.accessKey ? `?key=${config.accessKey}` : "";
       return send(
@@ -855,4 +858,68 @@ async function blockPage(env, chatId, idx, undo) {
     ),
     { inline_keyboard: [[{ text: "↩️ Bỏ chặn", callback_data: `ublk:${idx}` }]] }
   );
+}
+
+/* ---------- 🖥 /preview: màn TRMNL đang hiện & lần làm mới tới ---------- */
+const hhmm = (ms) => new Date(ms + 7 * 3600e3).toISOString().slice(11, 16); // giờ Việt Nam
+const viewName2 = (v) => (v === "auto" ? "1–2 ô" : v === "panels" ? "2 ô" : "2 trang");
+
+async function previewCmd(env, chatId) {
+  const { token, store, config } = env;
+  const [cur, pinned, queued, lastPoll, beacons, settings] = await Promise.all([
+    store.getItem("last_trmnl"),
+    store.getItem("pin_next"),
+    store.getItem("queued_next"),
+    store.getItem("last_poll_at"),
+    store.getItem("beacons"),
+    store.getItem("settings"),
+  ]);
+  const next = pinned || queued;
+  const key = config.accessKey ? `key=${config.accessKey}` : "";
+  const line = (r) => `<b>${esc(r.manga_title)}</b> · ${esc(r.chapter_label)} · trang ${r.page_first}–${r.page_second}/${r.pages_total}`;
+  // Màn TRMNL báo đã vẽ gì (hộp đen) — lần vẽ gần nhất sau lần lấy dữ liệu
+  const after = (beacons || []).filter((b) => lastPoll && Date.parse(b.at) >= lastPoll - 5000);
+  const done = after.filter((b) => b.s === "done").pop();
+  const bad = after.filter((b) => b.s === "few" || b.s === "error").pop();
+  let drawn;
+  if (!cur || !cur.ok) drawn = "—";
+  else if (cur.view === "pages") drawn = "📖 2 trang (theo cài đặt)";
+  else if (done) drawn = `🔍 <b>${esc(String(done.x).split(" ")[0])} ${esc(String(done.x).split(" ")[1] || "")}</b> (vẽ xong sau ${done.t}ms)`;
+  else if (bad) drawn = `⚠️ chế độ ô lỗi (${esc(bad.s)}: ${esc(bad.x || "")}) → đang hiện 2 trang`;
+  else drawn = "⏳ chưa nhận được báo cáo vẽ (TRMNL có thể chưa vẽ lại)";
+  const nextAt = lastPoll ? lastPoll + 15 * 60e3 : null;
+  const body = [
+    quote([
+      "🖥 <b>Đang hiện</b>",
+      cur && cur.ok ? line(cur) : "Chưa có dữ liệu",
+      kv("Kiểu hiện", drawn),
+      lastPoll ? kv("TRMNL lấy dữ liệu lúc", hhmm(lastPoll)) : "",
+    ].filter(Boolean)),
+    quote([
+      "⏭ <b>Lần làm mới tới</b>",
+      next && next.ok ? line(next) + (pinned ? " 📌" : "") : "Chưa chuẩn bị (sẽ có sau lần lấy dữ liệu kế tiếp)",
+      kv("Kiểu", viewName2((next && next.view) || (settings && settings.view) || "auto")),
+      nextAt ? kv("Dự kiến", "~" + hhmm(nextAt) + (Date.now() > nextAt ? " (đến giờ rồi, chờ TRMNL hỏi)" : "")) : "",
+    ].filter(Boolean)),
+  ];
+  if (cur && cur.ok) {
+    try {
+      await tg(token, "sendMediaGroup", {
+        chat_id: chatId,
+        media: [
+          { type: "photo", media: cur.tg_first_image || cur.first_image, caption: `Đang hiện · trang ${cur.page_first}` },
+          { type: "photo", media: cur.tg_second_image || cur.second_image, caption: `Đang hiện · trang ${cur.page_second}` },
+        ],
+      });
+    } catch (_) {}
+  }
+  const rows = [];
+  if (key) {
+    rows.push([
+      { text: "🖥 Xem màn đang hiện", url: `${env.origin}/preview?${key}&w=cur` },
+      { text: "⏭ Xem lần tới", url: `${env.origin}/preview?${key}&w=next` },
+    ]);
+  }
+  rows.push([{ text: "🎲 Đổi cặp khác ngay", callback_data: "new" }, { text: "🚫 Chặn trang", callback_data: "blkm" }]);
+  return send(token, chatId, card("🖥", "Màn hình TRMNL", ...body, hint("Link xem thử chạy đúng thuật toán chọn ô như trên TRMNL.")), { inline_keyboard: rows });
 }
